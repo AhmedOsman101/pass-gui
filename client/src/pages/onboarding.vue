@@ -5,6 +5,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import BinariesStep from "@/components/onboarding/BinariesStep.vue";
 import ConfigStep from "@/components/onboarding/ConfigStep.vue";
 import KeysStep from "@/components/onboarding/KeysStep.vue";
+import StoreStep from "@/components/onboarding/StoreStep.vue";
 import { Button } from "@/components/ui/button";
 import { useConfigStatus } from "@/composables/use-config-status";
 import Path from "@/lib/path";
@@ -20,16 +21,21 @@ const activeStore = useActiveStoreStore();
 
 /**
  * Reverse redirect (decision Q2): landing on /onboarding while the app
- * is READY goes straight back to the main app — no confirmation.
- * Route is part of the source so manual navigation re-triggers it.
+ * is READY goes straight back to the main app — no confirmation,
+ * unless the URL carries `?revisit=1`. The Settings page's "Run setup
+ * again" entry links there, so a deliberate re-entry stays on the
+ * wizard; the Done step then offers an explicit "Enter app" action
+ * instead of bouncing straight back to `/`. Route is part of the
+ * source so manual navigation re-triggers it.
  */
 watch(
   () => ({
     appReady: readiness.isReady && activeStore.hasStore,
     path: route.path,
+    revisit: route.query.revisit !== undefined,
   }),
-  ({ appReady, path }) => {
-    if (appReady && path === "/onboarding") {
+  ({ appReady, path, revisit }) => {
+    if (appReady && path === "/onboarding" && !revisit) {
       void router.replace("/");
     }
   },
@@ -144,6 +150,16 @@ async function onConfigWritten(): Promise<void> {
   const target = evaluationStorePath.value;
   if (target !== null) await readiness.evaluate(target);
 }
+
+/**
+ * Done-step action for a deliberate re-entry: Settings' "Run setup
+ * again" arrives with `?revisit=1`, so the reverse redirect above
+ * stays out of the way; once everything is resolved, this is the
+ * only way from Done back to the main app.
+ */
+function enterApp(): void {
+  void router.replace("/");
+}
 </script>
 
 <template>
@@ -206,11 +222,18 @@ async function onConfigWritten(): Promise<void> {
         v-else-if="selectedStepId === 'keys'"
         :store-path="evaluationStorePath"
       />
+      <StoreStep
+        v-else-if="selectedStepId === 'store'"
+        :store-path="evaluationStorePath"
+      />
       <div class="rounded-lg border p-4" v-else>
         <p class="text-sm font-medium">{{ selectedStep.label }}</p>
         <p class="text-muted-foreground mt-1 text-sm">
           {{ selectedStep.description }}
         </p>
+        <div class="mt-3">
+          <Button size="sm" @click="enterApp">Enter app</Button>
+        </div>
       </div>
 
       <div class="flex items-center justify-between">

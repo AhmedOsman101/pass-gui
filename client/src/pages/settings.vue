@@ -214,6 +214,12 @@ function handleSaveExtensions(): void {
           <ArrowLeft class="size-4" />
         </RouterLink>
         <h1 class="text-2xl font-bold">Settings</h1>
+        <RouterLink
+          class="text-muted-foreground hover:text-foreground text-sm underline underline-offset-4"
+          to="/onboarding?revisit=1"
+        >
+          Run setup again
+        </RouterLink>
       </div>
 
       <div class="flex items-center justify-center py-16" v-if="isLoading">
