@@ -9,13 +9,13 @@
 
 ## Consent
 
-| Command / action | Status |
-| --- | --- |
-| `mask build --dev` | approved by caller; run (exit 0, synced binary to VM share) |
-| `mask typecheck` | run by area reviewers (exit 0) |
-| VM app runs, SSH shell, `sudo -A` via `/usr/bin/echopass`, VM file edits | approved by caller; run |
-| Any execution on the live host (app, tests, live password store) | explicitly forbidden; not performed |
-| Test suite | none exists (spec confirms no test infrastructure) |
+| Command / action                                                         | Status                                                      |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| `mask build --dev`                                                       | approved by caller; run (exit 0, synced binary to VM share) |
+| `mask typecheck`                                                         | run by area reviewers (exit 0)                              |
+| VM app runs, SSH shell, `sudo -A` via `/usr/bin/echopass`, VM file edits | approved by caller; run                                     |
+| Any execution on the live host (app, tests, live password store)         | explicitly forbidden; not performed                         |
+| Test suite                                                               | none exists (spec confirms no test infrastructure)          |
 
 Runtime claims were verified only in the Void VM. The VM launch harness (`/tmp/review-launch.sh`) was adjusted to auto-maximize the window (chrome mode ignores `modes.window.maximize` — see F14); no repo file was changed. VM state changed during testing: `pass` package installed, one test entry `review/sample` created and overwritten, `clear_after_seconds` restored to 45. Repo working tree left clean.
 
@@ -29,15 +29,16 @@ The app renders and the onboarding walkthrough advances correctly (verified in t
 
 #### F1 · [correctness] · Confirmed
 
-**Where:** `client/src/services/entries.ts:L164-177` in `Entries.insert` (create path via `EntryForm.handleSubmit` → `treeStore.insertEntry`)
+**Where:** `client/src/services/entries.ts:L164-177` in `Entries.insert` (create path via `EntryForm.handleSubmit` -> `treeStore.insertEntry`)
 
 **What:** Creating an entry at an existing path silently overwrites it — there is no existence pre-check, and `pass insert -m` never prompts in the app's non-TTY execution context.
 
-**Context:** `Entries.copy` (`L236`) has the deliberate `Fs.exists` no-clobber check; `insert` and `move` do not. I traced the full path: `EntryForm` create mode calls `insertEntry` → `Entries.insert` with no `force`; `Pass.exec` uses `Neu.exec` whose Neutralino `execCommand` gives the child a pipe/closed stdin, never a TTY (`os.cpp`). Vendored `pass.sh:49-54` `yesno()` is `[[ -t 0 ]] || return 0`, so `pass.sh:483`'s overwrite guard passes silently.
+**Context:** `Entries.copy` (`L236`) has the deliberate `Fs.exists` no-clobber check; `insert` and `move` do not. I traced the full path: `EntryForm` create mode calls `insertEntry` -> `Entries.insert` with no `force`; `Pass.exec` uses `Neu.exec` whose Neutralino `execCommand` gives the child a pipe/closed stdin, never a TTY (`os.cpp`). Vendored `pass.sh:49-54` `yesno()` is `[[ -t 0 ]] || return 0`, so `pass.sh:483`'s overwrite guard passes silently.
 
 **Impact:** A typo or reused name in the New Entry form destroys the existing encrypted entry with no prompt, error, or toast.
 
 **Evidence:**
+
 ```bash
 # VM, via the app UI: created "review/sample" = FIRST_SECRET_123, then created again = SECOND_SECRET_456
 sha256sum ~/.password-store/review/sample.gpg
@@ -45,9 +46,10 @@ sha256sum ~/.password-store/review/sample.gpg
 # after:  8c2d8abfaa89dd1d23f8a93ecfa80759d5c7a14f7f2c5ce06763844625c8c6e3
 # entry count stayed 1; no warning dialog or error toast appeared; form closed as on success.
 ```
+
 Also verified `pass.sh:49-54` `yesno()` returns 0 under non-TTY stdin, and `entries.ts` has `Fs.exists` only at L236 (inside `copy`).
 
-**Fix:** Mirror `Entries.copy`: resolve `Fs.join(Pass.storePath, \`${path}.gpg\`)`, call `Fs.exists`, and return `EntriesWriteError(path, "exists", …)` before `Pass.exec` whenever `force` is false. `EntryForm` already renders the error from the Result.
+**Fix:** Mirror `Entries.copy`: resolve `Fs.join(Pass.storePath, \`${path}.gpg\`)`, call `Fs.exists`, and return `EntriesWriteError(path, "exists", …)`before`Pass.exec`whenever`force`is false.`EntryForm` already renders the error from the Result.
 
 ### Important
 
@@ -62,15 +64,17 @@ Also verified `pass.sh:49-54` `yesno()` returns 0 under non-TTY stdin, and `entr
 **Impact:** With the default tilde config, `healthyStores` stays empty, so the "Switch to <healthy store>" fix-first alternative (spec story 26) never appears and onboarding can dead-end.
 
 **Evidence:**
+
 ```bash
 # Void VM
 cd /tmp
 PASSWORD_STORE_DIR='~/.password-store' pass ls   # -> "Error: password store is empty. Try \"pass init\"."
 PASSWORD_STORE_DIR="$HOME/.password-store" pass ls # -> "Password Store / `-- review / `-- sample"
 ```
+
 `git show d909054` confirms the probe was added in the HEAD commit.
 
-**Fix:** Resolve each candidate before probing (`Path.resolveUserPath(cfg.path)` → `Readiness.check(resolved.ok)`), and compare resolved paths against `activeStore.storePath` when filtering.
+**Fix:** Resolve each candidate before probing (`Path.resolveUserPath(cfg.path)` -> `Readiness.check(resolved.ok)`), and compare resolved paths against `activeStore.storePath` when filtering.
 
 #### F3 · [correctness] · Unverified
 
@@ -96,7 +100,7 @@ PASSWORD_STORE_DIR="$HOME/.password-store" pass ls # -> "Password Store / `-- re
 
 **Impact:** A failed store scan lands on a "current" Store step that claims no blocking issues and offers nothing but Re-check.
 
-**Evidence:** `grep -n STORE_SCAN_FAILED client/src/components/onboarding/StoreStep.vue` → only `L34` (a comment); no issue type, no template block. Read of `readiness.ts:L300-314` and `step-machine.ts:L28-34` confirms it is blocking and step-selecting.
+**Evidence:** `grep -n STORE_SCAN_FAILED client/src/components/onboarding/StoreStep.vue` -> only `L34` (a comment); no issue type, no template block. Read of `readiness.ts:L300-314` and `step-machine.ts:L28-34` confirms it is blocking and step-selecting.
 
 **Fix:** Add a `ScanFailedIssue` type, include `STORE_SCAN_FAILED` issues in `storeIssues` with the reason and guidance, and update `subtitle`; remove the stale comment. If it is meant to be non-blocking, have `checkStoreEmpty` return `STORE_EMPTY`/`READY` with an info issue.
 
@@ -106,7 +110,7 @@ PASSWORD_STORE_DIR="$HOME/.password-store" pass ls # -> "Password Store / `-- re
 
 **What:** On Windows, `quoteForWindows`'s double-quoted arguments are nested inside Neutralino's own `cmd.exe /c "<command>"` wrapper; CMD does not honour backslash-escaped quotes or suppress `%VAR%` expansion inside quotes, so an argument containing `"` or `%` may break out and execute extra commands.
 
-**Context:** The vendored `api/os/os.cpp:157,206` (via `docs/external-resources/neutralino/cpp` → `/home/othman/work/forks/neutralino/cpp`) wraps commands as `command = "cmd.exe /c \"" + command + "\""` on both `execCommand` and `spawnProcess`. `buildShellCommand` leaves the command token unquoted on Windows and wraps each arg via `quoteForWindows` (escapes `"` as `\"` per `CommandLineToArgvW`). CMD's parser is not `CommandLineToArgvW`. Reachable inputs include store paths from imported config (`PASSWORD_STORE_DIR`) and entry names.
+**Context:** The vendored `api/os/os.cpp:157,206` (via `docs/external-resources/neutralino/cpp` -> `/home/othman/work/forks/neutralino/cpp`) wraps commands as `command = "cmd.exe /c \"" + command + "\""` on both `execCommand` and `spawnProcess`. `buildShellCommand` leaves the command token unquoted on Windows and wraps each arg via `quoteForWindows` (escapes `"` as `\"` per `CommandLineToArgvW`). CMD's parser is not `CommandLineToArgvW`. Reachable inputs include store paths from imported config (`PASSWORD_STORE_DIR`) and entry names.
 
 **Impact:** If confirmed, a crafted imported config path or entry name can inject shell commands with the app's privileges on Windows; Windows is a supported platform even though guides are docs-only.
 
@@ -125,12 +129,14 @@ PASSWORD_STORE_DIR="$HOME/.password-store" pass ls # -> "Password Store / `-- re
 **Impact:** A password with leading whitespace copies a value that fails to authenticate; reveal shows a different value from the stored one.
 
 **Evidence:**
+
 ```bash
 node /tmp/opencode/review-parse/repro.js  # faithful port of the exact functions
 # stored first line: "  s3cr3t  "
 # parsed secret: "s3cr3t  "
 # leading spaces lost? true
 ```
+
 Source check: `parse-pass-show.ts:L22` `const trimmed = stdout.trim()`, `L30` `const secret = lines[0]`.
 
 **Fix:** Derive `secret` from `stdout.split("\n")[0]` verbatim; use `trim()` only for the empty-output check. Update the `L29` doc comment. Tighten `EntryForm` validation to `secret.value.trim()` if whitespace-only secrets are to be rejected.
@@ -145,21 +151,21 @@ Source check: `parse-pass-show.ts:L22` `const trimmed = stdout.trim()`, `L30` `c
 
 **Impact:** Renaming an entry to a name already in use, or pasting a cut entry over an existing one, silently deletes the existing entry's data.
 
-**Evidence:** `sed -n '269,289p' client/src/services/entries.ts` — no `exists` check; executing the `pass.sh:691` selection with non-TTY stdin → `interactive=-f`.
+**Evidence:** `sed -n '269,289p' client/src/services/entries.ts` — no `exists` check; executing the `pass.sh:691` selection with non-TTY stdin -> `interactive=-f`.
 
-**Fix:** Add the same `Fs.join(storePath, \`${newPath}.gpg\`)` + `Fs.exists` pre-check used by `Entries.copy`; also check the directory path for directory destinations.
+**Fix:** Add the same `Fs.join(storePath, \`${newPath}.gpg\`)`+`Fs.exists`pre-check used by`Entries.copy`; also check the directory path for directory destinations.
 
 #### F8 · [correctness] · Confirmed
 
 **Where:** `client/src/services/entries.ts:L225-255` in `Entries.copy`
 
-**What:** The no-clobber pre-check only probes `<store>/<newPath>.gpg`, so it never detects an existing *directory* destination; `pass cp` then runs `cp -f -r` and merges/overwrites into it.
+**What:** The no-clobber pre-check only probes `<store>/<newPath>.gpg`, so it never detects an existing _directory_ destination; `pass cp` then runs `cp -f -r` and merges/overwrites into it.
 
-**Context:** Directories legitimately reach `copy()`: `AppSidebar.vue:L80-99` puts `node.type === "DIRECTORY"` into the buffer and `pasteEntry` calls `duplicateEntry` → `Entries.copy`. For `newPath = "Existing/Sub"`, `Fs.join(storePath, "Existing/Sub.gpg")` is absent even when `Existing/Sub` is a populated directory. `pass.sh:688` leaves directory destinations without the `.gpg` suffix; `L712` runs `cp -f -r`.
+**Context:** Directories legitimately reach `copy()`: `AppSidebar.vue:L80-99` puts `node.type === "DIRECTORY"` into the buffer and `pasteEntry` calls `duplicateEntry` -> `Entries.copy`. For `newPath = "Existing/Sub"`, `Fs.join(storePath, "Existing/Sub.gpg")` is absent even when `Existing/Sub` is a populated directory. `pass.sh:688` leaves directory destinations without the `.gpg` suffix; `L712` runs `cp -f -r`.
 
 **Impact:** Copying a folder onto an existing folder overwrites or merges its encrypted files with no warning.
 
-**Evidence:** `sed -n '225,255p' client/src/services/entries.ts` → `const destFile = await Fs.join(storePath, \`${newPath}.gpg\`)`; `pass.sh:688` → `[[ -d ${old_path} || -d ${new_path} || ${new_path} == */ ]] || new_path="${new_path}.gpg"`.
+**Evidence:** `sed -n '225,255p' client/src/services/entries.ts` -> `const destFile = await Fs.join(storePath, \`${newPath}.gpg\`)`; `pass.sh:688`->`[[ -d ${old_path} || -d ${new_path} || ${new_path} == */ ]] || new_path="${new_path}.gpg"`.
 
 **Fix:** Check the actual destination — `Fs.exists` on `Fs.join(storePath, newPath)` and, for file sources, on the `.gpg` variant too. Carry the source `nodeType` into `duplicateEntry`.
 
@@ -183,11 +189,11 @@ Source check: `parse-pass-show.ts:L22` `const trimmed = stdout.trim()`, `L30` `c
 
 **What:** Switching the active store in Settings writes `core.active_store` to config via `Config.setValues` but never calls `activeStoreStore.switchStore()`/`applyStore()`, so `activeStore.storePath` and `Pass.storePath` stay on the old store for the session.
 
-**Context:** `active-store.ts:L36-61` `applyStore` is the only place that resolves the path and calls `Pass.setStorePath`; its callers are `load()` and `switchStore()`. `grep -rn switchStore client/src` → only `active-store.ts` (def/return) and `onboarding/StoreStep.vue:L454`. `entry-tree.ts:L326-333` re-arms the store watcher only when `activeStore.storePath` changes.
+**Context:** `active-store.ts:L36-61` `applyStore` is the only place that resolves the path and calls `Pass.setStorePath`; its callers are `load()` and `switchStore()`. `grep -rn switchStore client/src` -> only `active-store.ts` (def/return) and `onboarding/StoreStep.vue:L454`. `entry-tree.ts:L326-333` re-arms the store watcher only when `activeStore.storePath` changes.
 
 **Impact:** A user who switches stores in Settings keeps browsing, copying, and encrypting against the previous store until restart, with no warning.
 
-**Evidence:** `grep -n 'saveSection("core"' client/src/pages/settings.vue` → `161: void saveSection("core", { active_store: generalForm.value.activeStore });`; `grep -rn switchStore client/src` as above.
+**Evidence:** `grep -n 'saveSection("core"' client/src/pages/settings.vue` -> `161: void saveSection("core", { active_store: generalForm.value.activeStore });`; `grep -rn switchStore client/src` as above.
 
 **Fix:** Replace `handleSaveGeneral` with `await activeStoreStore.switchStore(...)` and surface its `Result` through `useNotifyResult`; restore the selected value on failure.
 
@@ -202,6 +208,7 @@ Source check: `parse-pass-show.ts:L22` `const trimmed = stdout.trim()`, `L30` `c
 **Impact:** Editing any store without a GNUPGHOME reports "Failed to save store", leaves unsaved values shown, and breaks subsequent Generation/Clipboard/GPG saves in the session.
 
 **Evidence:**
+
 ```bash
 node --input-type=module -e "import toml from '@ltd/j-toml'; toml.stringify({stores:{s1:{path:'/x',gnupg_home:undefined}}})"
 # ERR: toml can not stringify "undefined" type value
@@ -232,6 +239,7 @@ node --input-type=module -e "import toml from '@ltd/j-toml'; toml.stringify({sto
 **Impact:** With the documented "disable" value, copying a password empties the clipboard before the user can paste it — the feature becomes unusable.
 
 **Evidence:**
+
 ```bash
 # Void VM, clear_after_seconds = 0.0, app restarted, generated password copied via UI
 xclip -selection clipboard -o   # after 1s: (empty)
@@ -350,7 +358,7 @@ xclip -selection clipboard -o   # after 4s: "*9Q[gv.]X>X?@3\"@*NFtjD&N#"
 
 **What:** A non-secret copy does not disarm a previously armed auto-clear timer, and each toast's "Clear" action calls an unconditional `Clipboard.clear()`, so a stale timer or older toast wipes newer clipboard content.
 
-**Context:** `copy()` sets `persistentCopiedText` but never calls `stopTimer()`; when `tick()` reaches `expiresAt` it calls `void clear()` unconditionally; `Clipboard.clear` clears the OS clipboard without checking ownership. `BinaryGuide.vue:L79` uses `clipboard.copy()` for install commands. Every `copyValue` toast installs a Clear action calling `clearCopied()` → `clipboard.clear()`.
+**Context:** `copy()` sets `persistentCopiedText` but never calls `stopTimer()`; when `tick()` reaches `expiresAt` it calls `void clear()` unconditionally; `Clipboard.clear` clears the OS clipboard without checking ownership. `BinaryGuide.vue:L79` uses `clipboard.copy()` for install commands. Every `copyValue` toast installs a Clear action calling `clearCopied()` -> `clipboard.clear()`.
 
 **Evidence:** `sed -n '83,98p' client/src/stores/clipboard.ts` shows no `stopTimer` in `copy`; `sed -n '51,56p'` shows unconditional `void clear()` on expiry.
 
@@ -362,7 +370,7 @@ xclip -selection clipboard -o   # after 4s: "*9Q[gv.]X>X?@3\"@*NFtjD&N#"
 
 **What:** After a directory move, only `selectedPath` is rewritten; `currentPath` and `currentEntry` still point at the old location, so the detail view keeps showing a stale entry under a dead path.
 
-**Context:** The `nodeType === "DIRECTORY"` branch (`L149-159`) rewrites `selectedPath` but never touches `currentPath`/`currentEntry`. Reachable from `Tree.vue:L207` → RenameEntryDialog and cut/paste of folders. `EntryDetail.vue` derives the edit path from the stale values.
+**Context:** The `nodeType === "DIRECTORY"` branch (`L149-159`) rewrites `selectedPath` but never touches `currentPath`/`currentEntry`. Reachable from `Tree.vue:L207` -> RenameEntryDialog and cut/paste of folders. `EntryDetail.vue` derives the edit path from the stale values.
 
 **Impact:** Editing the displayed entry targets the old path and fails with "Entry not found"; reveal/copy show a secret whose path no longer exists.
 
@@ -376,7 +384,7 @@ xclip -selection clipboard -o   # after 4s: "*9Q[gv.]X>X?@3\"@*NFtjD&N#"
 
 **What:** The Info tab reports `app_version: 0.0.1` / version `0.0.1` while the shipped version is `0.1.0`.
 
-**Evidence:** `grep -rn "0\.0\.1\|0\.1\.0" client/src package.json neutralino.config.json` → only InfoTab uses 0.0.1; `package.json:L4`, `neutralino.config.json:L9`, `.release-please-manifest.json:L2` say 0.1.0.
+**Evidence:** `grep -rn "0\.0\.1\|0\.1\.0" client/src package.json neutralino.config.json` -> only InfoTab uses 0.0.1; `package.json:L4`, `neutralino.config.json:L9`, `.release-please-manifest.json:L2` say 0.1.0.
 
 **Fix:** Expose the version once (e.g. a Vite define from `package.json`) and render it in both places.
 
@@ -410,7 +418,7 @@ xclip -selection clipboard -o   # after 4s: "*9Q[gv.]X>X?@3\"@*NFtjD&N#"
 
 **Context:** Spec (`docs/specs/2026-07-28-entry-raw-mode-design.md:36-37`): "Extra OTP URI lines remain preserved in Notes; they are not errors and do not replace the first OTP URI." And `:46-47`: "Existing files with metadata, standalone notes, and standalone OTP URI lines must round-trip through edit mode without changing their meaning." The guard `if (!hasOtpUri && line.startsWith("otpauth://"))` lets subsequent hits fall through to `indexOf(":")`. The comment at `L39` says the opposite of the code. The same over-eager colon mapping rewrites a plain URL note `https://x` to `https: //x`.
 
-**Evidence:** `node /tmp/opencode/review-parse/repro.js` → `metadata: {"otpauth":"//totp/SECOND?secret=BBB","user":"bob"}`, `other: ["otpauth://totp/FIRST?secret=AAA"]`; edit round-trip → `"otpauth: //totp/SECOND?secret=BBB"`. `git blame` shows the OTP block added in `4cd6b0e`.
+**Evidence:** `node /tmp/opencode/review-parse/repro.js` -> `metadata: {"otpauth":"//totp/SECOND?secret=BBB","user":"bob"}`, `other: ["otpauth://totp/FIRST?secret=AAA"]`; edit round-trip -> `"otpauth: //totp/SECOND?secret=BBB"`. `git blame` shows the OTP block added in `4cd6b0e`.
 
 **Fix:** In both parsers route every `otpauth://` line into `other`/`notes` unconditionally; keep the first as `otpUri` and push later ones verbatim into `notes`. Update the misleading `L39` comment.
 
@@ -495,22 +503,22 @@ xclip -selection clipboard -o   # after 4s: "*9Q[gv.]X>X?@3\"@*NFtjD&N#"
 
 ## Unverified
 
-| Id | Claim | Why unconfirmed | What would confirm it |
-| --- | --- | --- | --- |
-| F3 | Custom-GNUPGHOME repair picker uses wrong keyring | Static trace only | App run with a store whose `gnupg_home` differs from default |
-| F5 | Windows CMD quoting breakout | No Windows VM / shipped binary | Windows repro with a quote-bearing argument |
-| F9 | `selectEntry` out-of-order race | Interleaving reasoned, not observed | Instrument `Entries.show` with delayed out-of-order results |
-| F21 | `spawn` stdin partial write / close race | Native timing- and size-dependent | Large armored-key import in the app |
-| F25 | Duplicate release CI runs | No Actions run available | Inspect two runs after a release-please merge |
-| F26 | `unpublished` triggers a failing upload | No live release event | Delete/unpublish a release and watch the workflow |
+| Id  | Claim                                             | Why unconfirmed                     | What would confirm it                                        |
+| --- | ------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------ |
+| F3  | Custom-GNUPGHOME repair picker uses wrong keyring | Static trace only                   | App run with a store whose `gnupg_home` differs from default |
+| F5  | Windows CMD quoting breakout                      | No Windows VM / shipped binary      | Windows repro with a quote-bearing argument                  |
+| F9  | `selectEntry` out-of-order race                   | Interleaving reasoned, not observed | Instrument `Entries.show` with delayed out-of-order results  |
+| F21 | `spawn` stdin partial write / close race          | Native timing- and size-dependent   | Large armored-key import in the app                          |
+| F25 | Duplicate release CI runs                         | No Actions run available            | Inspect two runs after a release-please merge                |
+| F26 | `unpublished` triggers a failing upload           | No live release event               | Delete/unpublish a release and watch the workflow            |
 
 ## Roll-up
 
-| Axis | Critical | Important | Minor | Question |
-| --- | --- | --- | --- | --- |
-| correctness | 1 | 15 | 10 | 0 |
-| spec | 0 | 1 | 2 | 2 |
-| smell | 0 | 0 | 2 | 0 |
+| Axis        | Critical | Important | Minor | Question |
+| ----------- | -------- | --------- | ----- | -------- |
+| correctness | 1        | 15        | 10    | 0        |
+| spec        | 0        | 1         | 2     | 2        |
+| smell       | 0        | 0         | 2     | 0        |
 
 **External resources consulted:** `docs/external-resources/pass/pass.sh` (source of truth for F1/F7/F8/F9), `neutralino/configuration/modes.md` and `cli/internal-cli-arguments.md` (F14), `j-toml/xOptions.md` (F18), the two `docs/specs/` design docs, `tanstack-hotkey` reference, and vendored Playwright/Vitest docs. `docs/external-resources/neutralino/{cpp,js}` are **symlinks** to `/home/othman/work/forks/neutralino/{cpp,js}` (revealed by `readlink -f`); the C++/JS source is present there and is the source of truth per AGENTS.md. The neutralino directory itself holds only Markdown/HTML docs, which is why the first pass appeared to lack the source. The vendored native code confirms the mechanisms in F5 and F21 directly: `os.cpp:157,206` wrap commands as `cmd.exe /c "<command>"` on Windows; `os.cpp:277` calls `childProcess->write(evt.stdIn)` discarding the bool; `os.cpp:279-280` calls `close_stdin()`; `tinyprocess/process_unix.cpp:324-334` performs a single `::write(*stdin_fd, bytes, n)` with no partial-write loop; `os.cpp:510-514` returns `NE_OS_UNLTOUP` when the process id is already gone.
 

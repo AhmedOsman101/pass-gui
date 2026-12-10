@@ -7,12 +7,12 @@
 
 ## Consent
 
-| Action | Status |
-| --- | --- |
-| Reading vendored QtPass source, pass-gui source, docs | done (read-only) |
-| `mask build --dev`, `mask typecheck` | run earlier in the end-to-end review (exit 0) |
-| VM runtime checks | done earlier; no new VM use for this comparison |
-| Live host | not used for execution |
+| Action                                                | Status                                          |
+| ----------------------------------------------------- | ----------------------------------------------- |
+| Reading vendored QtPass source, pass-gui source, docs | done (read-only)                                |
+| `mask build --dev`, `mask typecheck`                  | run earlier in the end-to-end review (exit 0)   |
+| VM runtime checks                                     | done earlier; no new VM use for this comparison |
+| Live host                                             | not used for execution                          |
 
 ## Summary
 
@@ -277,11 +277,11 @@ If yes, G6/G8/G9/G10 should be ticketed; if no, document QtPass as the advanced 
 
 ## Roll-up
 
-| Area | Critical | Important | Minor | Question |
-| --- | --- | --- | --- | --- |
-| correctness/security | 5 | 2 | 3 | 0 |
-| features/capability | 0 | 9 | 3 | 0 |
-| UX/observability | 0 | 0 | 2 | 0 |
-| positioning/decisions | 0 | 0 | 0 | 4 |
+| Area                  | Critical | Important | Minor | Question |
+| --------------------- | -------- | --------- | ----- | -------- |
+| correctness/security  | 5        | 2         | 3     | 0        |
+| features/capability   | 0        | 9         | 3     | 0        |
+| UX/observability      | 0        | 0         | 2     | 0        |
+| positioning/decisions | 0        | 0         | 0     | 4        |
 
 **Coverage:** QtPass source (src/, tests/auto/, FAQ.md, CHANGELOG.md, ROADMAP.md, README.md) cataloged with file:line evidence by a dedicated research subagent; pass-gui capability surface verified by direct grep/read of `client/src` (capability keyword scan, settings tabs, parsers, entry services, clipboard, generation, store validation, sidebar/tree). Every gap above was cross-checked against pass-gui source; deferred items are labeled with `TODO.md`/issue #21 references. No claim rests solely on QtPass docs.
