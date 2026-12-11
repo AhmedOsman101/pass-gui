@@ -111,6 +111,63 @@ function isInside(path: string, dir: string): boolean {
 }
 
 /**
+ * No-clobber pre-check for `copy`/`move` destinations. `pass` runs
+ * without a tty, so its own `-i` guard degrades to `-f`
+ * (`cmd_copy_move` in pass.sh) and `pass mv`/`cp` would silently
+ * overwrite an existing entry — or, for a directory destination,
+ * move the source inside it. The destination is therefore taken
+ * when either form exists on disk: the entry file (`<new>.gpg`) or
+ * the bare path (`<new>`, a directory or stray file), and the
+ * operation fails with `kind: "exists"` before `Pass.exec` runs.
+ */
+async function assertDestinationAbsent(
+  newPath: string
+): Promise<Result<true, EntriesWriteError>> {
+  const storePath = Pass.storePath;
+  if (!storePath) {
+    return Err(
+      new EntriesWriteError(newPath, "failed", "No active store configured")
+    );
+  }
+
+  for (const candidate of [`${newPath}.gpg`, newPath]) {
+    const joined = await Fs.join(storePath, candidate);
+    if (joined.isError()) {
+      return Err(
+        new EntriesWriteError(
+          newPath,
+          "failed",
+          `Failed to resolve destination: ${joined.error.message}`,
+          joined.error
+        )
+      );
+    }
+    const exists = await Fs.exists(joined.ok);
+    if (exists.isError()) {
+      return Err(
+        new EntriesWriteError(
+          newPath,
+          "failed",
+          `Failed to check destination: ${exists.error.message}`,
+          exists.error
+        )
+      );
+    }
+    if (exists.ok) {
+      return Err(
+        new EntriesWriteError(
+          newPath,
+          "exists",
+          `Entry already exists: ${newPath}`
+        )
+      );
+    }
+  }
+
+  return Ok(true);
+}
+
+/**
  * Service for password entry CRUD operations.
  * All methods delegate to `pass.exec()` which sets `PASSWORD_STORE_DIR`
  * and `GNUPGHOME` automatically. Returns `Result` types — never throws.
@@ -199,7 +256,10 @@ class Entries {
    * memory and directory copies work. Because pass runs without a tty,
    * its own `-i` guard degrades to `-f` (see cmd_copy_move in pass.sh),
    * so clobber protection is enforced here via an explicit existence
-   * pre-check — same no-clobber contract as `insert`.
+   * pre-check — same no-clobber contract as `insert`. Both the entry
+   * file (`<new>.gpg`) and the bare destination (`<new>`, e.g. an
+   * existing directory) are probed, so a directory copy cannot merge
+   * into or overwrite an existing directory either.
    */
   static async copy(
     oldPath: string,
@@ -215,43 +275,9 @@ class Entries {
       );
     }
 
-    const storePath = Pass.storePath;
-    if (!storePath) {
-      return Err(
-        new EntriesWriteError(newPath, "failed", "No active store configured")
-      );
-    }
-
-    const destFile = await Fs.join(storePath, `${newPath}.gpg`);
-    if (destFile.isError()) {
-      return Err(
-        new EntriesWriteError(
-          newPath,
-          "failed",
-          `Failed to resolve destination: ${destFile.error.message}`,
-          destFile.error
-        )
-      );
-    }
-    const exists = await Fs.exists(destFile.ok);
-    if (exists.isError()) {
-      return Err(
-        new EntriesWriteError(
-          newPath,
-          "failed",
-          `Failed to check destination: ${exists.error.message}`,
-          exists.error
-        )
-      );
-    }
-    if (exists.ok) {
-      return Err(
-        new EntriesWriteError(
-          newPath,
-          "exists",
-          `Entry already exists: ${newPath}`
-        )
-      );
+    const destCheck = await assertDestinationAbsent(newPath);
+    if (destCheck.isError()) {
+      return Err(destCheck.error);
     }
 
     const result = await Pass.exec(["cp", oldPath, newPath]);
@@ -265,6 +291,12 @@ class Entries {
   /**
    * Moves or renames a password entry.
    * Both oldPath and newPath are store-relative.
+   *
+   * Same no-clobber contract as `copy`: because pass runs without a
+   * tty, its `-i` guard degrades to `-f`, so an explicit existence
+   * pre-check (see `assertDestinationAbsent`) rejects destinations
+   * that already exist — as an entry file or as a directory — before
+   * `pass mv` can overwrite or nest into them.
    */
   static async move(
     oldPath: string,
@@ -278,6 +310,11 @@ class Entries {
           `Destination "${newPath}" is inside or equal to source "${oldPath}"`
         )
       );
+    }
+
+    const destCheck = await assertDestinationAbsent(newPath);
+    if (destCheck.isError()) {
+      return Err(destCheck.error);
     }
 
     const result = await Pass.exec(["mv", oldPath, newPath]);

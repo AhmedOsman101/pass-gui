@@ -13,6 +13,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Logger } from "@/lib/logger";
+import { buildIndex } from "@/lib/tree-index";
 import { Fs } from "@/services/filesystem";
 import { useEntryTreeStore } from "@/stores/entry-tree";
 
@@ -122,6 +123,13 @@ async function handleSubmit(): Promise<void> {
   const fullPath = buildFullDestination();
   if (fullPath === props.currentPath) {
     formError.value = "Destination is the same as current path";
+    return;
+  }
+
+  // Fast-fail against the loaded tree; Entries.move/copy re-check on
+  // disk and stay the authoritative no-clobber guard.
+  if (buildIndex(treeStore.tree).byPath.has(fullPath)) {
+    formError.value = `Entry already exists: ${fullPath}`;
     return;
   }
 

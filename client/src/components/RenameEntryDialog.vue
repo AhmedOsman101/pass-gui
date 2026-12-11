@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Logger } from "@/lib/logger";
+import { buildIndex } from "@/lib/tree-index";
 import { Fs } from "@/services/filesystem";
 import { useEntryTreeStore } from "@/stores/entry-tree";
 
@@ -71,6 +72,13 @@ async function handleSubmit(): Promise<void> {
   }
 
   const fullPath = parentDir.value ? `${parentDir.value}/${name}` : name;
+
+  // Fast-fail against the loaded tree; Entries.move re-checks on disk
+  // and stays the authoritative no-clobber guard.
+  if (buildIndex(treeStore.tree).byPath.has(fullPath)) {
+    formError.value = `Entry already exists: ${fullPath}`;
+    return;
+  }
 
   isSubmitting.value = true;
   formError.value = null;
