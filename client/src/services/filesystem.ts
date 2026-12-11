@@ -392,6 +392,12 @@ class Filesystem {
    * Joins multiple path segments into a single normalized path.
    * Uses the OS-specific path separator.
    *
+   * Only for already-absolute bases: `weakly_canonical` absolutizes a
+   * relative result against the process CWD whenever its first
+   * segment exists there, so joining store-relative paths with this
+   * silently turns them into absolute filesystem paths (F2). Build
+   * store-relative destinations with pure string joining instead.
+   *
    * Can fail: the C++ handler validates args and runs
    * `std::filesystem::weakly_canonical`, which throws on underlying
    * OS errors — the JS binding surfaces any of that as a rejection.

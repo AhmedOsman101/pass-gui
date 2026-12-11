@@ -21,13 +21,13 @@ Every finding below is therefore `Unverified` by execution. `context` records th
 
 ## Summary
 
-The codebase implements the pass/GPG wrapper, onboarding state machine, entry tree, generation and settings surfaces. This pass found 1 Critical, 15 Important, 48 Minor and 2 open Question items across correctness, spec and smell (plus F33, which was fixed during the review). The most serious are silent-clobber insert/rename/move/copy paths, store-relative paths that are resolved to absolute paths before being handed to `pass`, a folder-name path traversal, an out-of-order entry-detail race, a broken CI release job, and per-store `GNUPGHOME` that is never applied outside readiness checks. F36–F67 were added after independently writing this report and cross-checking the four prior reviews; each was re-verified against source before inclusion.
+The codebase implements the pass/GPG wrapper, onboarding state machine, entry tree, generation and settings surfaces. This pass found 1 Critical, 15 Important, 48 Minor and 2 open Question items across correctness, spec and smell (plus F33, which was fixed during the review). The most serious are silent-clobber insert/rename/move/copy paths, store-relative paths that are resolved to absolute paths before being handed to `pass`, a folder-name path traversal, an out-of-order entry-detail race, a broken CI release job, and per-store `GNUPGHOME` that is never applied outside readiness checks. F36–F67 were added after independently writing this report and cross-checking the four prior reviews; each was re-verified against source before inclusion. **Resolutions since publication:** F1 was fixed in `fbc5135`; F2 was fixed on 2026-12-12 and verified end-to-end on the Void VM (see their Resolution lines). Remaining findings are unchanged.
 
 ## Findings
 
 ### Critical
 
-#### F1 · [correctness] · Unverified
+#### F1 · [correctness] · Fixed
 
 **Where:** `client/src/services/entries.ts:L268-289` in `Entries.move`; callers `client/src/components/RenameEntryDialog.vue:L61-94`, `client/src/components/MoveOrDuplicateDialog.vue:L115-146`
 
@@ -39,11 +39,11 @@ The codebase implements the pass/GPG wrapper, onboarding state machine, entry tr
 
 **Fix:** Add a no-clobber pre-check in `Entries.move` for both file (`<new>.gpg`) and directory destinations, returning an `EntriesWriteError` before `Pass.exec`; mirror it in dialog validation; correct the directory branch of `Entries.copy`.
 
-**Unverified reason:** Static-only review. Confirm by creating two throwaway entries in a scratch store and renaming one onto the other; expect the destination's plaintext to be lost.
+**Resolution:** Fixed in `fbc5135`. `Entries.move` and `Entries.copy` now share `assertDestinationAbsent()` in `client/src/services/entries.ts`, which probes both `<new>.gpg` and the bare `<new>` on disk and returns `EntriesWriteError` `kind: "exists"` before `Pass.exec`; the directory branch of `copy` is covered by the same probe. `RenameEntryDialog.vue` and `MoveOrDuplicateDialog.vue` fast-fail against the loaded tree (`buildIndex(tree).byPath`) with the same message, with the service check authoritative. Verified by `mask format` + `mask typecheck` only — no runtime exercise (the repo has no test suite, and none was added).
 
 ### Important
 
-#### F2 · [correctness] · Unverified
+#### F2 · [correctness] · Fixed
 
 **Where:** `client/src/stores/entry-tree.ts:L258-275` in `pasteEntry`; `client/src/services/filesystem.ts:L397-404` in `Fs.join`
 
@@ -55,7 +55,7 @@ The codebase implements the pass/GPG wrapper, onboarding state machine, entry tr
 
 **Fix:** Build store-relative destinations with pure string joining (validate segments, then `` `${dest}/${name}` ``); reserve `Fs.join` for already-absolute filesystem paths.
 
-**Unverified reason:** Static-only review. Confirm with a scratch store: paste into a subfolder and inspect the on-disk tree.
+**Resolution:** Fixed 2026-12-12 (working tree). `pasteEntry` now builds the destination by pure string joining (`${destDir}/${fileName}`) after validating the entry name and destination segments (no empty, `.` or `..` segments; trailing slashes stripped), and `Fs.join`'s doc comment warns it must only be used with already-absolute bases. **Verified by execution on the Void VM** (qemu-multi), in three parts: (1) mechanism — the exact `getJoinedPath` loop from `fs.cpp:1104-1110` (fork clone at `work/forks/neutralino/cpp` is byte-identical to the vendored copy) compiled against libstdc++ shows `weakly_canonical` absolutizes only when the destination's first segment exists under the process CWD (`join(Folder, myentry)` → `Folder/myentry` when absent, → `<cwd>/Folder/myentry` when present), refining the Context paragraph above, which stated the absolutization unconditionally; feeding the absolutized form to real `pass cp` reproduced the predicted `<store><cwd>/Folder/myentry.gpg` nesting. (2) App-level, pre-fix binary (`mask build --dev` output run from `/tmp/pass-gui-local` with a planted `Folder/` there): GUI copy-paste of `myentry` into `Folder` created `<store>/tmp/pass-gui-local/Folder/myentry.gpg` and surfaced a top-level `tmp` node in the tree. (3) App-level, post-fix binary (rebuilt via `mask build --dev`): the same GUI paste created `<store>/Folder/myentry.gpg` with no garbage hierarchy. The VM store was restored to its original contents afterwards.
 
 #### F3 · [correctness] · Unverified
 
@@ -273,7 +273,7 @@ The production sidebar links the app title to `/test`, a developer diagnostics p
 
 ## Unverified
 
-All open findings F1–F67 (except the resolved F33) are Unverified by execution: the review mandate was static analysis only. Each finding's context cites the exact source read; each `unverified_reason` names the runtime check that would close it. No finding is claimed as observed behaviour. No typecheck/lint/test/build output is cited because none was run.
+All open findings F1–F67 (except the resolved F33 and the since-fixed F1 and F2, whose Resolution lines record their verification) are Unverified by execution: the review mandate was static analysis only. Each finding's context cites the exact source read; each `unverified_reason` names the runtime check that would close it. No finding is claimed as observed behaviour. No typecheck/lint/test/build output is cited because none was run.
 
 ## Addendum: findings cross-checked from prior reviews (F36–F67)
 

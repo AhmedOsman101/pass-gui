@@ -256,20 +256,40 @@ const useEntryTreeStore = defineStore("entry-tree", () => {
       );
     }
     const fileName = parts.ok.filename;
+    if (
+      !fileName ||
+      fileName === "." ||
+      fileName === ".." ||
+      fileName.includes("/")
+    ) {
+      return Err(
+        new EntriesReadError(
+          sourcePath,
+          "failed",
+          `Failed to resolve destination path: invalid entry name "${fileName}"`
+        )
+      );
+    }
+
+    // Store-relative destination: pure string join only. Fs.join must
+    // not be used here — its weakly_canonical absolutizes the path
+    // against the process CWD when the first segment exists there, and
+    // pass would then prefix that absolute path with the store path,
+    // nesting the entry under a garbage hierarchy (F2).
+    const destDir = destinationDir.replace(/\/+$/, "");
     let destPath: string;
-    if (destinationDir) {
-      const joined = await Fs.join(destinationDir, fileName);
-      if (joined.isError()) {
+    if (destDir) {
+      const segments = destDir.split("/");
+      if (segments.some(s => !s || s === "." || s === "..")) {
         return Err(
           new EntriesReadError(
             sourcePath,
             "failed",
-            `Failed to resolve destination path: ${joined.error.message}`,
-            joined.error
+            `Failed to resolve destination path: invalid destination directory "${destinationDir}"`
           )
         );
       }
-      destPath = joined.ok;
+      destPath = `${destDir}/${fileName}`;
     } else {
       destPath = fileName;
     }
