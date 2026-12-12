@@ -31,8 +31,6 @@
   "modes": {
     "window": {
       "title": "Password Store GUI",
-      "width": 1400,
-      "height": 800,
       "minWidth": 800,
       "minHeight": 600,
       "fullScreen": false,
@@ -43,8 +41,10 @@
       "maximize": true,
       "hidden": false,
       "resizable": true,
-      "useSavedState": false,
       "exitProcessOnClose": true
+    },
+    "chrome": {
+      "args": "--test-type"
     }
   },
   "cli": {
