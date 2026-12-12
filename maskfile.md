@@ -93,11 +93,14 @@ $MASK neu 'run dev'
 
 ```bash
 $MASK clean
-$MASK neu 'build --release --clean --embed-resources'
 
 if [[ "${dev:-}" == "true" ]]; then
+  set -e
+  $MASK neu 'build --config-file neutralino.config.vm.json --release --clean --embed-resources'
   mkdir -pv ~/Public/pass-gui
   cp dist/pass-gui/pass-gui-{linux_x64,win_x64.exe} ~/Public/pass-gui
+else
+  $MASK neu 'build --release --clean --embed-resources'
 fi
 ```
 
