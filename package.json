@@ -2,7 +2,7 @@
   "name": "pass-gui",
   "author": "Ahmad Othman",
   "version": "0.1.0",
-  "description": "GUI wrapper for GNU Pass (passowrd-store)",
+  "description": "GUI wrapper for GNU Pass (password-store)",
   "license": "GPL-3.0-or-later",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "prepare": "husky",
     "typecheck": "cd client && pnpm typecheck"
   },
-  "packageManager": "pnpm@12.21.0",
+  "packageManager": "pnpm@12.29.0",
   "dependencies": {
     "@ltd/j-toml": "^1.38.0",
     "@lucide/vue": "^1.75.0",
