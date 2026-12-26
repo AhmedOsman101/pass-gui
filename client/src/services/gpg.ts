@@ -446,7 +446,7 @@ class GpgService {
       cmd: this.getCommand(),
       args,
       options: this.homeDir
-        ? { ...options, envs: { GNUPGHOME: this.homeDir } }
+        ? { ...options, envs: { ...options?.envs, GNUPGHOME: this.homeDir } }
         : options,
     });
   }

@@ -1,5 +1,6 @@
 import {
   debug,
+  type Envs,
   type ExecCommandOptions,
   type ExecCommandResult,
   events,
@@ -71,6 +72,43 @@ class NeutralinoService {
 
   private initPromise: Promise<Result<void, Error>> | null = null;
 
+  /** Cached app-process environment, lazily read once per session. */
+  private processEnvSnapshot: Envs | null = null;
+  private processEnvPromise: Promise<Envs | null> | null = null;
+
+  /**
+   * Neutralino's `execle` REPLACES the child environment whenever `envs`
+   * is non-empty (os.cpp:162-182 → process_unix.cpp:181-194). Callers pass
+   * only their own overrides (PASSWORD_STORE_DIR, GNUPGHOME, ...), which
+   * strips TERM / DISPLAY / GPG_TTY / HOME — pinentry then cannot prompt
+   * for a passphrase-protected GPG key. Merge the app's own environment
+   * first, letting the caller's overrides win.
+   */
+  private async withProcessEnvs(
+    options?: ExecCommandOptions
+  ): Promise<ExecCommandOptions | undefined> {
+    const envs = options?.envs;
+    if (!envs || Object.keys(envs).length === 0) return options;
+
+    if (!this.processEnvSnapshot) {
+      if (!this.processEnvPromise) {
+        this.processEnvPromise = (async () => {
+          try {
+            return await os.getEnvs();
+          } catch (err) {
+            await Logger.error(`Neu.withProcessEnvs: getEnvs failed: ${err}`);
+            return null;
+          }
+        })();
+      }
+      this.processEnvSnapshot = await this.processEnvPromise;
+      this.processEnvPromise = null;
+    }
+
+    if (!this.processEnvSnapshot) return options;
+    return { ...options, envs: { ...this.processEnvSnapshot, ...envs } };
+  }
+
   /**
    * Initializes the service by resolving the home directory.
    * Failable — returns Err instead of throwing. On HOME_DIR failure the
@@ -141,7 +179,10 @@ class NeutralinoService {
       const shellType = this.getShellOsType();
       const fullCmd = buildShellCommand(cmd, args ?? [], shellType);
 
-      const result = await os.execCommand(fullCmd, options);
+      const result = await os.execCommand(
+        fullCmd,
+        await this.withProcessEnvs(options)
+      );
       result.stdOut = stripAnsi(result.stdOut);
       result.stdErr = stripAnsi(result.stdErr);
 
